@@ -102,8 +102,7 @@ async function indexStoreApps(): Promise<IndexedApp[]> {
     const trimmed = stdout.trim();
     if (!trimmed) return [];
     const parsed = JSON.parse(trimmed) as
-      | { Name: string; AppID: string }
-      | Array<{ Name: string; AppID: string }>;
+      { Name: string; AppID: string } | Array<{ Name: string; AppID: string }>;
     const rows = Array.isArray(parsed) ? parsed : [parsed];
     return rows
       .filter((row) => row?.Name && row?.AppID)
@@ -154,8 +153,7 @@ export async function searchApps(query: string): Promise<SearchResult[]> {
 
   const results: SearchResult[] = [];
   for (const app of matches) {
-    const iconTarget =
-      app.kind === "store" ? os.homedir() : app.path;
+    const iconTarget = app.kind === "store" ? os.homedir() : app.path;
     const icon = await getIconDataUrl(
       iconTarget,
       app.kind === "store" ? "store" : "app",
@@ -172,22 +170,23 @@ export async function searchApps(query: string): Promise<SearchResult[]> {
   return results;
 }
 
-export async function launchIndexed(id: string): Promise<{ ok: boolean; error?: string }> {
+export async function launchIndexed(
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
   const app = getIndexedApp(id);
   if (!app) return { ok: false, error: "App not found" };
 
   if (app.kind === "store" && app.appId) {
     try {
-      await execFileAsync(
-        "explorer.exe",
-        [`shell:AppsFolder\\${app.appId}`],
-        { windowsHide: true },
-      );
+      await execFileAsync("explorer.exe", [`shell:AppsFolder\\${app.appId}`], {
+        windowsHide: true,
+      });
       return { ok: true };
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Failed to launch Store app",
+        error:
+          err instanceof Error ? err.message : "Failed to launch Store app",
       };
     }
   }

@@ -35,8 +35,7 @@ function sanitize(raw: unknown): DockSettings {
   const edge = EDGES.includes(data.edge as Edge)
     ? (data.edge as Edge)
     : DEFAULT_SETTINGS.edge;
-  const displayId =
-    typeof data.displayId === "number" ? data.displayId : null;
+  const displayId = typeof data.displayId === "number" ? data.displayId : null;
   const autohide = Boolean(data.autohide);
   const pins = Array.isArray(data.pins) ? data.pins.filter(isPin) : [];
 

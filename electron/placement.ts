@@ -61,10 +61,7 @@ export function computeBounds(options: PlacementOptions): {
 
   if (horizontal) {
     const maxLength = Math.floor(workArea.width * MAX_DOCK_LENGTH_RATIO);
-    const length = Math.min(
-      Math.max(options.contentLength, 320),
-      maxLength,
-    );
+    const length = Math.min(Math.max(options.contentLength, 320), maxLength);
     const height = thickness + searchExtra;
     const x = workArea.x + Math.round((workArea.width - length) / 2);
     const y =

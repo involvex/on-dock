@@ -14,7 +14,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { getIndexedApp, launchIndexed, refreshAppIndex, searchApps } from "./apps";
+import {
+  getIndexedApp,
+  launchIndexed,
+  refreshAppIndex,
+  searchApps,
+} from "./apps";
 import { createTrayIcon, getIconDataUrl } from "./icons";
 import { applyPlacement, listDisplays, resolveDisplay } from "./placement";
 import { sampleStats } from "./stats";
@@ -104,7 +109,11 @@ async function hydratePinIcons(pins: Pin[]): Promise<Pin[]> {
       pin.icon ??
       (await getIconDataUrl(
         pin.kind === "store" ? pin.path : pin.path,
-        pin.kind === "folder" ? "folder" : pin.kind === "store" ? "store" : "app",
+        pin.kind === "folder"
+          ? "folder"
+          : pin.kind === "store"
+            ? "store"
+            : "app",
       ));
     out.push(icon ? { ...pin, icon } : { ...pin });
   }
@@ -462,7 +471,10 @@ async function addPathPin(
   try {
     const stat = fs.statSync(filePath);
     if (stat.isDirectory()) kind = "folder";
-    else if (filePath.toLowerCase().endsWith(".lnk") || filePath.toLowerCase().endsWith(".exe")) {
+    else if (
+      filePath.toLowerCase().endsWith(".lnk") ||
+      filePath.toLowerCase().endsWith(".exe")
+    ) {
       kind = "app";
     } else {
       kind = "file";
@@ -471,7 +483,8 @@ async function addPathPin(
     return { ok: false, error: "Path not found" };
   }
 
-  const name = path.basename(filePath, path.extname(filePath)) || path.basename(filePath);
+  const name =
+    path.basename(filePath, path.extname(filePath)) || path.basename(filePath);
   const icon = await getIconDataUrl(
     filePath,
     kind === "folder" ? "folder" : "app",

@@ -29,7 +29,9 @@ function PinIcon({ pin }: { pin: Pin }) {
   if (pin.icon) {
     return <img className="pin-icon" src={pin.icon} alt="" draggable={false} />;
   }
-  return <span className="pin-fallback">{pin.name.slice(0, 1).toUpperCase()}</span>;
+  return (
+    <span className="pin-fallback">{pin.name.slice(0, 1).toUpperCase()}</span>
+  );
 }
 
 export default function App() {
@@ -156,7 +158,9 @@ export default function App() {
     return (
       <div className="dock-root horizontal expanded">
         <div className="dock-bar">
-          <span className="stats">Open OnDock through Electron (`npm run dev`).</span>
+          <span className="stats">
+            Open OnDock through Electron (`npm run dev`).
+          </span>
         </div>
       </div>
     );
@@ -201,7 +205,12 @@ export default function App() {
               }
             }}
           />
-          <button className="icon-btn" type="button" onClick={closeSearch} title="Close">
+          <button
+            className="icon-btn"
+            type="button"
+            onClick={closeSearch}
+            title="Close"
+          >
             ✕
           </button>
         </div>
@@ -308,10 +317,7 @@ export default function App() {
         <div className="stats" title="System stats">
           <span>CPU {stats ? `${stats.cpu.toFixed(0)}%` : "…"}</span>
           <span>
-            RAM{" "}
-            {stats
-              ? formatMem(stats.memoryUsed, stats.memoryTotal)
-              : "…"}
+            RAM {stats ? formatMem(stats.memoryUsed, stats.memoryTotal) : "…"}
           </span>
           <span>{batteryLabel}</span>
         </div>

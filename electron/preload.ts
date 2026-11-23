@@ -8,8 +8,10 @@ import type {
 } from "./types";
 
 const dock = {
-  getState: (): Promise<DockClientState> => ipcRenderer.invoke("dock:get-state"),
-  setEdge: (edge: Edge): Promise<void> => ipcRenderer.invoke("dock:set-edge", edge),
+  getState: (): Promise<DockClientState> =>
+    ipcRenderer.invoke("dock:get-state"),
+  setEdge: (edge: Edge): Promise<void> =>
+    ipcRenderer.invoke("dock:set-edge", edge),
   setDisplay: (displayId: number): Promise<void> =>
     ipcRenderer.invoke("dock:set-display", displayId),
   setAutohide: (autohide: boolean): Promise<void> =>
@@ -51,7 +53,10 @@ const dock = {
   getStats: (): Promise<StatsSnapshot> => ipcRenderer.invoke("dock:get-stats"),
   quit: (): Promise<void> => ipcRenderer.invoke("dock:quit"),
   onState: (handler: (state: DockClientState) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, state: DockClientState) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      state: DockClientState,
+    ) => {
       handler(state);
     };
     ipcRenderer.on("dock:state", listener);
@@ -60,7 +65,10 @@ const dock = {
     };
   },
   onStats: (handler: (stats: StatsSnapshot) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, stats: StatsSnapshot) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      stats: StatsSnapshot,
+    ) => {
       handler(stats);
     };
     ipcRenderer.on("dock:stats", listener);
