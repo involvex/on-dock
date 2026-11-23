@@ -3,12 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   DEFAULT_SETTINGS,
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
   type DockSettings,
+  type DockTheme,
   type Edge,
   type Pin,
 } from "./types";
 
 const EDGES: Edge[] = ["top", "bottom", "left", "right"];
+const THEMES: DockTheme[] = ["dark", "light"];
 
 function settingsPath(): string {
   return path.join(app.getPath("userData"), "dock.json");
@@ -28,6 +32,15 @@ function isPin(value: unknown): value is Pin {
   );
 }
 
+function clampFontScale(value: unknown): number {
+  const n = typeof value === "number" ? value : DEFAULT_SETTINGS.fontScale;
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.fontScale;
+  return Math.min(
+    FONT_SCALE_MAX,
+    Math.max(FONT_SCALE_MIN, Math.round(n * 100) / 100),
+  );
+}
+
 function sanitize(raw: unknown): DockSettings {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_SETTINGS, pins: [] };
 
@@ -38,8 +51,12 @@ function sanitize(raw: unknown): DockSettings {
   const displayId = typeof data.displayId === "number" ? data.displayId : null;
   const autohide = Boolean(data.autohide);
   const pins = Array.isArray(data.pins) ? data.pins.filter(isPin) : [];
+  const theme = THEMES.includes(data.theme as DockTheme)
+    ? (data.theme as DockTheme)
+    : DEFAULT_SETTINGS.theme;
+  const fontScale = clampFontScale(data.fontScale);
 
-  return { edge, displayId, autohide, pins };
+  return { edge, displayId, autohide, pins, theme, fontScale };
 }
 
 export function loadSettings(): DockSettings {
@@ -62,6 +79,8 @@ export function saveSettings(settings: DockSettings): void {
     edge: settings.edge,
     displayId: settings.displayId,
     autohide: settings.autohide,
+    theme: settings.theme,
+    fontScale: settings.fontScale,
     pins: settings.pins.map(({ id, kind, name, path: pinPath, appId }) => ({
       id,
       kind,

@@ -4,14 +4,15 @@ import {
   DOCK_MARGIN,
   DOCK_THICKNESS,
   MAX_DOCK_LENGTH_RATIO,
-  SEARCH_PANEL_SIZE,
+  PANEL_SIZE,
   type Edge,
 } from "./types";
 
 export type PlacementOptions = {
   edge: Edge;
   displayId: number | null;
-  searchOpen: boolean;
+  /** Any open inward panel (search / settings / add). */
+  panelOpen: boolean;
   /** False when autohide has collapsed the dock to a thin hit strip. */
   expanded: boolean;
   contentLength: number;
@@ -56,13 +57,12 @@ export function computeBounds(options: PlacementOptions): {
   const { workArea } = display;
   const horizontal = options.edge === "top" || options.edge === "bottom";
   const thickness = options.expanded ? DOCK_THICKNESS : AUTOHIDE_STRIP;
-  const searchExtra =
-    options.searchOpen && options.expanded ? SEARCH_PANEL_SIZE : 0;
+  const panelExtra = options.panelOpen && options.expanded ? PANEL_SIZE : 0;
 
   if (horizontal) {
     const maxLength = Math.floor(workArea.width * MAX_DOCK_LENGTH_RATIO);
-    const length = Math.min(Math.max(options.contentLength, 320), maxLength);
-    const height = thickness + searchExtra;
+    const length = Math.min(Math.max(options.contentLength, 360), maxLength);
+    const height = thickness + panelExtra;
     const x = workArea.x + Math.round((workArea.width - length) / 2);
     const y =
       options.edge === "bottom"
@@ -75,8 +75,8 @@ export function computeBounds(options: PlacementOptions): {
   }
 
   const maxLength = Math.floor(workArea.height * MAX_DOCK_LENGTH_RATIO);
-  const length = Math.min(Math.max(options.contentLength, 280), maxLength);
-  const width = thickness + searchExtra;
+  const length = Math.min(Math.max(options.contentLength, 300), maxLength);
+  const width = thickness + panelExtra;
   const y = workArea.y + Math.round((workArea.height - length) / 2);
   const x =
     options.edge === "right"

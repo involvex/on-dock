@@ -2,6 +2,10 @@ export type Edge = "top" | "bottom" | "left" | "right";
 
 export type PinKind = "app" | "file" | "folder" | "store";
 
+export type DockTheme = "dark" | "light";
+
+export type PanelKind = "none" | "search" | "settings" | "add";
+
 export type Pin = {
   id: string;
   kind: PinKind;
@@ -16,6 +20,8 @@ export type DockSettings = {
   displayId: number | null;
   autohide: boolean;
   pins: Pin[];
+  theme: DockTheme;
+  fontScale: number;
 };
 
 export type StatsSnapshot = {
@@ -51,9 +57,12 @@ export type DockClientState = {
     displayId: number | null;
     autohide: boolean;
     pins: Pin[];
+    theme: DockTheme;
+    fontScale: number;
   };
   displays: DisplayInfo[];
-  searchOpen: boolean;
+  panel: PanelKind;
+  editMode: boolean;
   expanded: boolean;
   horizontal: boolean;
 };
@@ -63,10 +72,14 @@ export const DEFAULT_SETTINGS: DockSettings = {
   displayId: null,
   autohide: false,
   pins: [],
+  theme: "dark",
+  fontScale: 1,
 };
 
 export const DOCK_THICKNESS = 56;
 export const DOCK_MARGIN = 8;
 export const AUTOHIDE_STRIP = 4;
-export const SEARCH_PANEL_SIZE = 280;
+export const PANEL_SIZE = 300;
 export const MAX_DOCK_LENGTH_RATIO = 0.9;
+export const FONT_SCALE_MIN = 0.85;
+export const FONT_SCALE_MAX = 1.35;

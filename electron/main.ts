@@ -20,11 +20,20 @@ import {
   refreshAppIndex,
   searchApps,
 } from "./apps";
-import { createTrayIcon, getIconDataUrl } from "./icons";
+import { createAppIcon, createTrayIcon, getIconDataUrl } from "./icons";
 import { applyPlacement, listDisplays, resolveDisplay } from "./placement";
 import { sampleStats } from "./stats";
 import { loadSettings, saveSettings } from "./store";
-import type { DockSettings, Edge, Pin, StatsSnapshot } from "./types";
+import {
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
+  type DockSettings,
+  type DockTheme,
+  type Edge,
+  type PanelKind,
+  type Pin,
+  type StatsSnapshot,
+} from "./types";
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +63,8 @@ if (!gotLock) {
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let settings: DockSettings = { ...loadSettings(), pins: [] };
-let searchOpen = false;
+let panel: PanelKind = "none";
+let editMode = false;
 let expanded = true;
 let contentLength = 420;
 let hoverExpanded = true;
@@ -75,31 +85,53 @@ function currentExpanded(): boolean {
   return hoverExpanded;
 }
 
+function panelOpen(): boolean {
+  return panel !== "none";
+}
+
+function publicSettings() {
+  return {
+    edge: settings.edge,
+    displayId: settings.displayId,
+    autohide: settings.autohide,
+    pins: settings.pins,
+    theme: settings.theme,
+    fontScale: settings.fontScale,
+  };
+}
+
+function clientState() {
+  return {
+    settings: publicSettings(),
+    displays: listDisplays(),
+    panel,
+    editMode,
+    expanded: currentExpanded(),
+    horizontal: isHorizontal(),
+  };
+}
+
 function layoutWindow(): void {
   if (!win) return;
   expanded = currentExpanded();
   applyPlacement(win, {
     edge: settings.edge,
     displayId: settings.displayId,
-    searchOpen,
+    panelOpen: panelOpen(),
     expanded,
     contentLength,
   });
 }
 
 function broadcastState(): void {
-  win?.webContents.send("dock:state", {
-    settings: {
-      edge: settings.edge,
-      displayId: settings.displayId,
-      autohide: settings.autohide,
-      pins: settings.pins,
-    },
-    displays: listDisplays(),
-    searchOpen,
-    expanded: currentExpanded(),
-    horizontal: isHorizontal(),
-  });
+  win?.webContents.send("dock:state", clientState());
+}
+
+function setPanel(next: PanelKind): void {
+  panel = next;
+  if (panel !== "none" && settings.autohide) hoverExpanded = true;
+  layoutWindow();
+  broadcastState();
 }
 
 async function hydratePinIcons(pins: Pin[]): Promise<Pin[]> {
@@ -108,7 +140,7 @@ async function hydratePinIcons(pins: Pin[]): Promise<Pin[]> {
     const icon =
       pin.icon ??
       (await getIconDataUrl(
-        pin.kind === "store" ? pin.path : pin.path,
+        pin.path,
         pin.kind === "folder"
           ? "folder"
           : pin.kind === "store"
@@ -130,6 +162,25 @@ function buildTrayMenu(): Menu {
   const edges: Edge[] = ["bottom", "top", "left", "right"];
   return Menu.buildFromTemplate([
     {
+      label: "Edit mode",
+      type: "checkbox",
+      checked: editMode,
+      click: (item) => {
+        editMode = item.checked;
+        broadcastState();
+        rebuildTray();
+      },
+    },
+    {
+      label: "Settings…",
+      click: () => {
+        hoverExpanded = true;
+        setPanel("settings");
+        win?.focus();
+      },
+    },
+    { type: "separator" },
+    {
       label: "Edge",
       submenu: edges.map((edge) => ({
         label: edge[0]!.toUpperCase() + edge.slice(1),
@@ -137,7 +188,7 @@ function buildTrayMenu(): Menu {
         checked: settings.edge === edge,
         click: () => {
           settings.edge = edge;
-          searchOpen = false;
+          panel = "none";
           persist();
           layoutWindow();
           broadcastState();
@@ -172,6 +223,7 @@ function buildTrayMenu(): Menu {
         persist();
         layoutWindow();
         broadcastState();
+        rebuildTray();
       },
     },
     { type: "separator" },
@@ -190,9 +242,13 @@ function rebuildTray(): void {
 }
 
 function createTray(): void {
-  tray = new Tray(createTrayIcon());
+  const icon = createTrayIcon();
+  tray = new Tray(icon);
   tray.setToolTip("OnDock");
   tray.setContextMenu(buildTrayMenu());
+  if (process.platform === "win32") {
+    tray.setIgnoreDoubleClickEvents(true);
+  }
   tray.on("click", () => {
     if (!win) return;
     if (settings.autohide) {
@@ -210,8 +266,9 @@ function wireAutohide(): void {
     if (!settings.autohide) return;
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
+      if (panelOpen()) return;
       hoverExpanded = false;
-      searchOpen = false;
+      panel = "none";
       layoutWindow();
       broadcastState();
     }, 400);
@@ -233,6 +290,7 @@ function createWindow(): void {
     hasShadow: false,
     roundedCorners: false,
     backgroundColor: "#00000000",
+    icon: createAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -264,23 +322,12 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle("dock:get-state", () => ({
-    settings: {
-      edge: settings.edge,
-      displayId: settings.displayId,
-      autohide: settings.autohide,
-      pins: settings.pins,
-    },
-    displays: listDisplays(),
-    searchOpen,
-    expanded: currentExpanded(),
-    horizontal: isHorizontal(),
-  }));
+  ipcMain.handle("dock:get-state", () => clientState());
 
   ipcMain.handle("dock:set-edge", (_e, edge: Edge) => {
     if (!["top", "bottom", "left", "right"].includes(edge)) return;
     settings.edge = edge;
-    searchOpen = false;
+    panel = "none";
     persist();
     layoutWindow();
     broadcastState();
@@ -304,11 +351,39 @@ function registerIpc(): void {
     rebuildTray();
   });
 
-  ipcMain.handle("dock:set-search-open", (_e, open: boolean) => {
-    searchOpen = Boolean(open);
-    if (searchOpen && settings.autohide) hoverExpanded = true;
-    layoutWindow();
+  ipcMain.handle("dock:set-theme", (_e, theme: DockTheme) => {
+    if (theme !== "dark" && theme !== "light") return;
+    settings.theme = theme;
+    persist();
     broadcastState();
+  });
+
+  ipcMain.handle("dock:set-font-scale", (_e, scale: number) => {
+    if (typeof scale !== "number" || !Number.isFinite(scale)) return;
+    settings.fontScale = Math.min(
+      FONT_SCALE_MAX,
+      Math.max(FONT_SCALE_MIN, Math.round(scale * 100) / 100),
+    );
+    persist();
+    broadcastState();
+  });
+
+  ipcMain.handle("dock:set-panel", (_e, next: PanelKind) => {
+    if (!["none", "search", "settings", "add"].includes(next)) return;
+    setPanel(next);
+  });
+
+  ipcMain.handle("dock:set-edit-mode", (_e, enabled: boolean) => {
+    editMode = Boolean(enabled);
+    broadcastState();
+    rebuildTray();
+  });
+
+  ipcMain.handle("dock:toggle-edit-mode", () => {
+    editMode = !editMode;
+    broadcastState();
+    rebuildTray();
+    return { editMode };
   });
 
   ipcMain.handle("dock:set-content-length", (_e, length: number) => {
@@ -329,7 +404,7 @@ function registerIpc(): void {
       broadcastState();
     } else {
       hideTimer = setTimeout(() => {
-        if (searchOpen) return;
+        if (panelOpen()) return;
         hoverExpanded = false;
         layoutWindow();
         broadcastState();
@@ -357,21 +432,23 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("dock:pin-search", async (_e, id: string) => {
-    const app = getIndexedApp(id);
-    if (!app) return { ok: false, error: "App not found" };
-    if (settings.pins.some((p) => p.path === app.path || p.id === app.id)) {
+    const indexed = getIndexedApp(id);
+    if (!indexed) return { ok: false, error: "App not found" };
+    if (
+      settings.pins.some((p) => p.path === indexed.path || p.id === indexed.id)
+    ) {
       return { ok: false, error: "Already pinned" };
     }
     const icon = await getIconDataUrl(
-      app.path,
-      app.kind === "store" ? "store" : "app",
+      indexed.path,
+      indexed.kind === "store" ? "store" : "app",
     );
     const pin: Pin = {
       id: randomUUID(),
-      kind: app.kind,
-      name: app.name,
-      path: app.path,
-      ...(app.appId ? { appId: app.appId } : {}),
+      kind: indexed.kind,
+      name: indexed.name,
+      path: indexed.path,
+      ...(indexed.appId ? { appId: indexed.appId } : {}),
       ...(icon ? { icon } : {}),
     };
     settings.pins = [...settings.pins, pin];
@@ -381,6 +458,9 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("dock:add-file", async () => {
+    panel = "none";
+    layoutWindow();
+    broadcastState();
     const result = await dialog.showOpenDialog({
       title: "Pin app or file",
       properties: ["openFile"],
@@ -392,11 +472,13 @@ function registerIpc(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return { ok: false, canceled: true };
     }
-    const filePath = result.filePaths[0]!;
-    return addPathPin(filePath, "file");
+    return addPathPin(result.filePaths[0]!, "file");
   });
 
   ipcMain.handle("dock:add-folder", async () => {
+    panel = "none";
+    layoutWindow();
+    broadcastState();
     const result = await dialog.showOpenDialog({
       title: "Pin folder",
       properties: ["openDirectory"],
@@ -411,6 +493,36 @@ function registerIpc(): void {
     settings.pins = settings.pins.filter((p) => p.id !== id);
     persist();
     broadcastState();
+    return { ok: true };
+  });
+
+  ipcMain.handle("dock:pin-context-menu", (_e, id: string) => {
+    const pin = settings.pins.find((p) => p.id === id);
+    if (!pin || !win) return { ok: false };
+    const menu = Menu.buildFromTemplate([
+      {
+        label: pin.name,
+        enabled: false,
+      },
+      { type: "separator" },
+      {
+        label: editMode ? "Done editing" : "Edit mode",
+        click: () => {
+          editMode = !editMode;
+          broadcastState();
+          rebuildTray();
+        },
+      },
+      {
+        label: "Remove from dock",
+        click: () => {
+          settings.pins = settings.pins.filter((p) => p.id !== id);
+          persist();
+          broadcastState();
+        },
+      },
+    ]);
+    menu.popup({ window: win });
     return { ok: true };
   });
 

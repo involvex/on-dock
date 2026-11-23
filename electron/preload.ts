@@ -1,7 +1,9 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
   DockClientState,
+  DockTheme,
   Edge,
+  PanelKind,
   Pin,
   SearchResult,
   StatsSnapshot,
@@ -16,8 +18,16 @@ const dock = {
     ipcRenderer.invoke("dock:set-display", displayId),
   setAutohide: (autohide: boolean): Promise<void> =>
     ipcRenderer.invoke("dock:set-autohide", autohide),
-  setSearchOpen: (open: boolean): Promise<void> =>
-    ipcRenderer.invoke("dock:set-search-open", open),
+  setTheme: (theme: DockTheme): Promise<void> =>
+    ipcRenderer.invoke("dock:set-theme", theme),
+  setFontScale: (scale: number): Promise<void> =>
+    ipcRenderer.invoke("dock:set-font-scale", scale),
+  setPanel: (panel: PanelKind): Promise<void> =>
+    ipcRenderer.invoke("dock:set-panel", panel),
+  setEditMode: (enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke("dock:set-edit-mode", enabled),
+  toggleEditMode: (): Promise<{ editMode: boolean }> =>
+    ipcRenderer.invoke("dock:toggle-edit-mode"),
   setContentLength: (length: number): Promise<void> =>
     ipcRenderer.invoke("dock:set-content-length", length),
   pointer: (over: boolean): Promise<void> =>
@@ -48,6 +58,8 @@ const dock = {
   }> => ipcRenderer.invoke("dock:add-folder"),
   removePin: (id: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke("dock:remove-pin", id),
+  pinContextMenu: (id: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("dock:pin-context-menu", id),
   reorderPins: (orderedIds: string[]): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke("dock:reorder-pins", orderedIds),
   getStats: (): Promise<StatsSnapshot> => ipcRenderer.invoke("dock:get-stats"),
