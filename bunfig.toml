@@ -4,3 +4,7 @@
 [lint.rules]
 # "no-console" = "warn"
 # "eqeqeq" = ["error", "smart"]
+
+[fmt]
+# printWidth = 100
+# semi = false
