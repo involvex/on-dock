@@ -1,30 +1,32 @@
-# React + TypeScript + Vite
+# OnDock
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A floating Windows dock that sits on the work-area edge of any monitor (above the taskbar when pinned to the bottom). Pin apps, files, and folders; search Start Menu and Store apps; and glance at CPU, memory, and battery.
 
-Currently, two official plugins are available:
+Built with Electron, Vite, and React.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Develop
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type aware lint rules:
-
-- Configure the top-level `parserOptions` property like this:
-
-```js
-export default {
-  // other rules...
-  parserOptions: {
-    ecmaVersion: 'latest',
-    sourceType: 'module',
-    project: ['./tsconfig.json', './tsconfig.node.json'],
-    tsconfigRootDir: __dirname,
-  },
-}
+```bash
+npm install
+npm run dev
 ```
 
-- Replace `plugin:@typescript-eslint/recommended` to `plugin:@typescript-eslint/recommended-type-checked` or `plugin:@typescript-eslint/strict-type-checked`
-- Optionally add `plugin:@typescript-eslint/stylistic-type-checked`
-- Install [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react) and add `plugin:react/recommended` & `plugin:react/jsx-runtime` to the `extends` list
+The dock window is frameless and skipped from the taskbar. Use the tray icon or the gear menu to change edge, monitor, autohide, or quit.
+
+## Features
+
+- **Edges** — bottom, top, left, or right; centered on the chosen display’s work area
+- **Pins** — add apps/files or folders, drag to reorder, right-click to remove
+- **Search** — type to find installed apps; Enter launches; ＋ pins
+- **Stats** — CPU, RAM, and battery (or AC on desktops)
+- **Autohide** — collapses to a thin hit strip until the pointer returns
+
+Settings and pins persist in the app userData folder as `dock.json`.
+
+## Build
+
+```bash
+npm run build
+```
+
+Produces a Windows NSIS installer under `release/<version>/`.

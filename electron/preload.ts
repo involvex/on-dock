@@ -1,24 +1,75 @@
-import { ipcRenderer, contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from "electron";
+import type {
+  DockClientState,
+  Edge,
+  Pin,
+  SearchResult,
+  StatsSnapshot,
+} from "./types";
 
-// --------- Expose some API to the Renderer process ---------
-contextBridge.exposeInMainWorld('ipcRenderer', {
-  on(...args: Parameters<typeof ipcRenderer.on>) {
-    const [channel, listener] = args
-    return ipcRenderer.on(channel, (event, ...args) => listener(event, ...args))
+const dock = {
+  getState: (): Promise<DockClientState> => ipcRenderer.invoke("dock:get-state"),
+  setEdge: (edge: Edge): Promise<void> => ipcRenderer.invoke("dock:set-edge", edge),
+  setDisplay: (displayId: number): Promise<void> =>
+    ipcRenderer.invoke("dock:set-display", displayId),
+  setAutohide: (autohide: boolean): Promise<void> =>
+    ipcRenderer.invoke("dock:set-autohide", autohide),
+  setSearchOpen: (open: boolean): Promise<void> =>
+    ipcRenderer.invoke("dock:set-search-open", open),
+  setContentLength: (length: number): Promise<void> =>
+    ipcRenderer.invoke("dock:set-content-length", length),
+  pointer: (over: boolean): Promise<void> =>
+    ipcRenderer.invoke("dock:pointer", over),
+  search: (query: string): Promise<SearchResult[]> =>
+    ipcRenderer.invoke("dock:search", query),
+  refreshApps: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("dock:refresh-apps"),
+  launchPin: (id: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("dock:launch-pin", id),
+  launchSearch: (id: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("dock:launch-search", id),
+  pinSearch: (
+    id: string,
+  ): Promise<{ ok: boolean; error?: string; pin?: Pin }> =>
+    ipcRenderer.invoke("dock:pin-search", id),
+  addFile: (): Promise<{
+    ok: boolean;
+    canceled?: boolean;
+    error?: string;
+    pin?: Pin;
+  }> => ipcRenderer.invoke("dock:add-file"),
+  addFolder: (): Promise<{
+    ok: boolean;
+    canceled?: boolean;
+    error?: string;
+    pin?: Pin;
+  }> => ipcRenderer.invoke("dock:add-folder"),
+  removePin: (id: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("dock:remove-pin", id),
+  reorderPins: (orderedIds: string[]): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke("dock:reorder-pins", orderedIds),
+  getStats: (): Promise<StatsSnapshot> => ipcRenderer.invoke("dock:get-stats"),
+  quit: (): Promise<void> => ipcRenderer.invoke("dock:quit"),
+  onState: (handler: (state: DockClientState) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: DockClientState) => {
+      handler(state);
+    };
+    ipcRenderer.on("dock:state", listener);
+    return () => {
+      ipcRenderer.off("dock:state", listener);
+    };
   },
-  off(...args: Parameters<typeof ipcRenderer.off>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.off(channel, ...omit)
+  onStats: (handler: (stats: StatsSnapshot) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, stats: StatsSnapshot) => {
+      handler(stats);
+    };
+    ipcRenderer.on("dock:stats", listener);
+    return () => {
+      ipcRenderer.off("dock:stats", listener);
+    };
   },
-  send(...args: Parameters<typeof ipcRenderer.send>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.send(channel, ...omit)
-  },
-  invoke(...args: Parameters<typeof ipcRenderer.invoke>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.invoke(channel, ...omit)
-  },
+};
 
-  // You can expose other APTs you need here.
-  // ...
-})
+contextBridge.exposeInMainWorld("dock", dock);
+
+export type DockApi = typeof dock;
