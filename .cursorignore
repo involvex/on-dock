@@ -1,0 +1,6 @@
+# Build and package outputs — keep Cursor from indexing/locking these
+node_modules/
+dist/
+dist-electron/
+release/
+**/*.asar
