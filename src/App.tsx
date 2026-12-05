@@ -40,10 +40,29 @@ export default function App() {
   const [stats, setStats] = useState<StatsSnapshot | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const draftOrderRef = useRef<string[] | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2500);
+  }, []);
+
+  const reportResult = useCallback(
+    (result: { ok: boolean; canceled?: boolean; error?: string }) => {
+      if (result.ok || result.canceled) return;
+      showToast(result.error ?? "Something went wrong");
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     if (!window.dock) return;
@@ -54,6 +73,7 @@ export default function App() {
     return () => {
       unsubState();
       unsubStats();
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
   }, []);
 
@@ -77,19 +97,43 @@ export default function App() {
     if (state?.panel !== "search") {
       setQuery("");
       setResults([]);
+      setSelectedIndex(0);
       return;
     }
     searchRef.current?.focus();
   }, [state?.panel]);
 
+  useEffect(() => {
+    if (draggingId) return;
+    setDraftOrder(null);
+  }, [state?.settings.pins, draggingId]);
+
   const runSearch = useCallback((value: string) => {
     if (searchTimer.current) window.clearTimeout(searchTimer.current);
     searchTimer.current = window.setTimeout(() => {
-      void window.dock.search(value).then(setResults);
+      void window.dock.search(value).then((next) => {
+        setResults(next);
+        setSelectedIndex(0);
+      });
     }, 120);
   }, []);
 
-  const pins = state?.settings.pins ?? [];
+  const pins = useMemo(() => {
+    const base = state?.settings.pins ?? [];
+    if (!draftOrder) return base;
+    const map = new Map(base.map((p) => [p.id, p]));
+    const ordered: Pin[] = [];
+    for (const id of draftOrder) {
+      const pin = map.get(id);
+      if (pin) {
+        ordered.push(pin);
+        map.delete(id);
+      }
+    }
+    for (const pin of map.values()) ordered.push(pin);
+    return ordered;
+  }, [draftOrder, state?.settings.pins]);
+
   const edge: Edge = state?.settings.edge ?? "bottom";
   const horizontal = state?.horizontal ?? true;
   const expanded = state?.expanded ?? true;
@@ -123,7 +167,7 @@ export default function App() {
 
   const onPinClick = (pin: Pin) => {
     if (editMode) return;
-    void window.dock.launchPin(pin.id);
+    void window.dock.launchPin(pin.id).then(reportResult);
   };
 
   const onPinContext = (event: MouseEvent, pin: Pin) => {
@@ -139,23 +183,47 @@ export default function App() {
 
   const onDragStart = (id: string) => {
     if (!editMode) return;
+    const order = pins.map((p) => p.id);
+    draftOrderRef.current = order;
     setDraggingId(id);
+    setDraftOrder(order);
   };
 
   const onDragOver = (event: DragEvent, overId: string) => {
     if (!editMode) return;
     event.preventDefault();
     if (!draggingId || draggingId === overId) return;
-    const ids = pins.map((p) => p.id);
-    const from = ids.indexOf(draggingId);
-    const to = ids.indexOf(overId);
-    if (from < 0 || to < 0) return;
-    ids.splice(from, 1);
-    ids.splice(to, 0, draggingId);
-    void window.dock.reorderPins(ids);
+    setDraftOrder((prev) => {
+      const ids = prev ?? pins.map((p) => p.id);
+      const from = ids.indexOf(draggingId);
+      const to = ids.indexOf(overId);
+      if (from < 0 || to < 0 || from === to) return prev;
+      const next = [...ids];
+      next.splice(from, 1);
+      next.splice(to, 0, draggingId);
+      draftOrderRef.current = next;
+      return next;
+    });
   };
 
-  const onDragEnd = () => setDraggingId(null);
+  const onDragEnd = () => {
+    const order = draftOrderRef.current;
+    if (order) {
+      void window.dock.reorderPins(order);
+    }
+    draftOrderRef.current = null;
+    setDraggingId(null);
+    setDraftOrder(null);
+  };
+
+  const launchSelected = () => {
+    const item = results[selectedIndex] ?? results[0];
+    if (!item) return;
+    void window.dock.launchSearch(item.id).then((result) => {
+      reportResult(result);
+      if (result.ok) closePanel();
+    });
+  };
 
   const batteryLabel = (() => {
     if (!stats) return "…";
@@ -169,7 +237,7 @@ export default function App() {
       <div className="dock-root horizontal expanded theme-dark">
         <div className="dock-bar">
           <span className="stats">
-            Open OnDock through Electron (`npm run dev`).
+            Open OnDock through Electron (`bun run dev`).
           </span>
         </div>
       </div>
@@ -193,6 +261,8 @@ export default function App() {
       onMouseEnter={() => void window.dock.pointer(true)}
       onMouseLeave={() => void window.dock.pointer(false)}
     >
+      {toast ? <div className="dock-toast">{toast}</div> : null}
+
       <div
         className={`side-panel ${panel !== "none" ? "visible" : ""}`}
         aria-hidden={panel === "none"}
@@ -210,10 +280,27 @@ export default function App() {
                   runSearch(e.target.value);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") closePanel();
-                  if (e.key === "Enter" && results[0]) {
-                    void window.dock.launchSearch(results[0].id);
+                  if (e.key === "Escape") {
                     closePanel();
+                    return;
+                  }
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    if (results.length === 0) return;
+                    setSelectedIndex((i) => (i + 1) % results.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    if (results.length === 0) return;
+                    setSelectedIndex(
+                      (i) => (i - 1 + results.length) % results.length,
+                    );
+                    return;
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    launchSelected();
                   }
                 }}
               />
@@ -227,14 +314,17 @@ export default function App() {
               </button>
             </div>
             <ul className="results">
-              {results.map((item) => (
+              {results.map((item, index) => (
                 <li key={item.id}>
                   <button
                     type="button"
-                    className="result-item"
+                    className={`result-item ${index === selectedIndex ? "selected" : ""}`}
+                    onMouseEnter={() => setSelectedIndex(index)}
                     onClick={() => {
-                      void window.dock.launchSearch(item.id);
-                      closePanel();
+                      void window.dock.launchSearch(item.id).then((result) => {
+                        reportResult(result);
+                        if (result.ok) closePanel();
+                      });
                     }}
                   >
                     {item.icon ? (
@@ -251,7 +341,15 @@ export default function App() {
                     type="button"
                     className="pin-add"
                     title="Pin"
-                    onClick={() => void window.dock.pinSearch(item.id)}
+                    onClick={() =>
+                      void window.dock.pinSearch(item.id).then((result) => {
+                        if (result.ok) {
+                          showToast(`Pinned ${item.name}`);
+                          return;
+                        }
+                        reportResult(result);
+                      })
+                    }
                   >
                     ＋
                   </button>
@@ -275,14 +373,14 @@ export default function App() {
             <button
               type="button"
               className="panel-action"
-              onClick={() => void window.dock.addFile()}
+              onClick={() => void window.dock.addFile().then(reportResult)}
             >
               App or file…
             </button>
             <button
               type="button"
               className="panel-action"
-              onClick={() => void window.dock.addFolder()}
+              onClick={() => void window.dock.addFolder().then(reportResult)}
             >
               Folder…
             </button>

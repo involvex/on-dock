@@ -1,7 +1,6 @@
 import { shell } from "electron";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { getIconDataUrl } from "./icons";
@@ -72,14 +71,13 @@ function indexShortcuts(): IndexedApp[] {
       const key = `app:${name.toLowerCase()}:${target.toLowerCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      // Prefer launching the .lnk itself so args/cwd from the shortcut apply.
       apps.push({
         id: key,
         kind: "app",
         name,
-        path: target.endsWith(".lnk") ? lnk : target || lnk,
+        path: lnk,
       });
-      // Prefer launching the .lnk itself so args/cwd from the shortcut apply.
-      apps[apps.length - 1].path = lnk;
     } catch {
       // Skip unreadable shortcuts.
     }
@@ -153,11 +151,11 @@ export async function searchApps(query: string): Promise<SearchResult[]> {
 
   const results: SearchResult[] = [];
   for (const app of matches) {
-    const iconTarget = app.kind === "store" ? os.homedir() : app.path;
-    const icon = await getIconDataUrl(
-      iconTarget,
-      app.kind === "store" ? "store" : "app",
-    );
+    // Store AUMIDs are not filesystem paths; skip fake home-folder icons.
+    const icon =
+      app.kind === "store"
+        ? undefined
+        : await getIconDataUrl(app.path, "app");
     results.push({
       id: app.id,
       kind: app.kind,
