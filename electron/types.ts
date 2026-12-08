@@ -22,6 +22,9 @@ export type DockSettings = {
   pins: Pin[];
   theme: DockTheme;
   fontScale: number;
+  openAtLogin: boolean;
+  /** Electron accelerator, or empty string when disabled. */
+  hotkey: string;
 };
 
 export type StatsSnapshot = {
@@ -59,6 +62,8 @@ export type DockClientState = {
     pins: Pin[];
     theme: DockTheme;
     fontScale: number;
+    openAtLogin: boolean;
+    hotkey: string;
   };
   displays: DisplayInfo[];
   panel: PanelKind;
@@ -67,6 +72,8 @@ export type DockClientState = {
   horizontal: boolean;
 };
 
+export const DEFAULT_HOTKEY = "Alt+`";
+
 export const DEFAULT_SETTINGS: DockSettings = {
   edge: "bottom",
   displayId: null,
@@ -74,6 +81,8 @@ export const DEFAULT_SETTINGS: DockSettings = {
   pins: [],
   theme: "dark",
   fontScale: 1,
+  openAtLogin: false,
+  hotkey: DEFAULT_HOTKEY,
 };
 
 export const DOCK_THICKNESS = 56;

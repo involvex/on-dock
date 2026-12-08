@@ -35,6 +35,31 @@ function PinIcon({ pin }: { pin: Pin }) {
   );
 }
 
+function eventToAccelerator(event: KeyboardEvent): string | null {
+  if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return null;
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push("Control");
+  if (event.altKey) parts.push("Alt");
+  if (event.shiftKey) parts.push("Shift");
+  if (event.metaKey) parts.push("Super");
+  if (parts.length === 0) return null;
+
+  const keyMap: Record<string, string> = {
+    " ": "Space",
+    ArrowUp: "Up",
+    ArrowDown: "Down",
+    ArrowLeft: "Left",
+    ArrowRight: "Right",
+    Escape: "Esc",
+    "`": "`",
+  };
+  const mapped = keyMap[event.key];
+  const key =
+    mapped ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key);
+  parts.push(key);
+  return parts.join("+");
+}
+
 export default function App() {
   const [state, setState] = useState<DockClientState | null>(null);
   const [stats, setStats] = useState<StatsSnapshot | null>(null);
@@ -43,12 +68,15 @@ export default function App() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [draftOrder, setDraftOrder] = useState<string[] | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchTimer = useRef<number | null>(null);
   const toastTimer = useRef<number | null>(null);
   const draftOrderRef = useRef<string[] | null>(null);
+  const draggingIdRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -70,12 +98,42 @@ export default function App() {
     void window.dock.getStats().then(setStats);
     const unsubState = window.dock.onState(setState);
     const unsubStats = window.dock.onStats(setStats);
+    const unsubToast = window.dock.onToast(showToast);
     return () => {
       unsubState();
       unsubStats();
+      unsubToast();
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
-  }, []);
+  }, [showToast]);
+
+  useEffect(() => {
+    draggingIdRef.current = draggingId;
+  }, [draggingId]);
+
+  useEffect(() => {
+    if (!recordingHotkey) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") {
+        setRecordingHotkey(false);
+        return;
+      }
+      const accelerator = eventToAccelerator(event);
+      if (!accelerator) return;
+      setRecordingHotkey(false);
+      void window.dock.setHotkey(accelerator).then((result) => {
+        if (result.ok) {
+          showToast(`Hotkey set to ${accelerator}`);
+          return;
+        }
+        showToast(result.error ?? "Could not set hotkey");
+      });
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recordingHotkey, showToast]);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -214,6 +272,53 @@ export default function App() {
     draftOrderRef.current = null;
     setDraggingId(null);
     setDraftOrder(null);
+  };
+
+  const hasExternalFiles = (event: DragEvent) => {
+    if (draggingIdRef.current) return false;
+    return [...event.dataTransfer.types].includes("Files");
+  };
+
+  const onBarDragEnter = (event: DragEvent) => {
+    if (!hasExternalFiles(event)) return;
+    event.preventDefault();
+    setDropActive(true);
+  };
+
+  const onBarDragOver = (event: DragEvent) => {
+    if (!hasExternalFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDropActive(true);
+  };
+
+  const onBarDragLeave = (event: DragEvent) => {
+    if (!hasExternalFiles(event)) return;
+    const related = event.relatedTarget as Node | null;
+    if (related && event.currentTarget.contains(related)) return;
+    setDropActive(false);
+  };
+
+  const onBarDrop = (event: DragEvent) => {
+    if (!hasExternalFiles(event)) return;
+    event.preventDefault();
+    setDropActive(false);
+    const files = [...event.dataTransfer.files];
+    const paths = files
+      .map((file) => window.dock.getPathForFile(file))
+      .filter((p) => typeof p === "string" && p.length > 0);
+    if (paths.length === 0) {
+      showToast("Could not read dropped files");
+      return;
+    }
+    void window.dock.addPaths(paths).then((result) => {
+      if (result.ok) {
+        const n = result.added ?? paths.length;
+        showToast(n === 1 ? "Pinned 1 item" : `Pinned ${n} items`);
+        return;
+      }
+      reportResult(result);
+    });
   };
 
   const launchSelected = () => {
@@ -384,7 +489,9 @@ export default function App() {
             >
               Folder…
             </button>
-            <p className="panel-hint">Or use search to pin installed apps.</p>
+            <p className="panel-hint">
+              Or drop files onto the dock, or search to pin installed apps.
+            </p>
           </div>
         ) : null}
 
@@ -477,6 +584,54 @@ export default function App() {
               Edit mode (drag to sort)
             </label>
 
+            <div className="popup-section">Presence</div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={state.settings.openAtLogin}
+                onChange={(e) =>
+                  void window.dock.setOpenAtLogin(e.target.checked)
+                }
+              />
+              Start with Windows
+            </label>
+            <p className="panel-hint">
+              Applies reliably for installed builds; the preference still saves
+              in development.
+            </p>
+
+            <div className="hotkey-row">
+              <span>Global hotkey</span>
+              <button
+                type="button"
+                className={`panel-action hotkey-btn ${recordingHotkey ? "recording" : ""}`}
+                onClick={() => setRecordingHotkey((v) => !v)}
+              >
+                {recordingHotkey
+                  ? "Press keys… (Esc cancels)"
+                  : state.settings.hotkey || "Not set"}
+              </button>
+              {state.settings.hotkey ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Clear hotkey"
+                  onClick={() => {
+                    setRecordingHotkey(false);
+                    void window.dock.setHotkey("").then((result) => {
+                      if (result.ok) showToast("Hotkey cleared");
+                      else showToast(result.error ?? "Could not clear hotkey");
+                    });
+                  }}
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+            <p className="panel-hint">
+              Expands and focuses the dock from any app.
+            </p>
+
             <button
               type="button"
               className="panel-action danger"
@@ -489,13 +644,19 @@ export default function App() {
       </div>
 
       <div
-        className="dock-bar"
+        className={`dock-bar ${dropActive ? "drop-active" : ""}`}
         ref={rootRef}
         onContextMenu={onDockContext}
+        onDragEnter={onBarDragEnter}
+        onDragOver={onBarDragOver}
+        onDragLeave={onBarDragLeave}
+        onDrop={onBarDrop}
         title={
-          editMode
-            ? "Edit mode on — drag pins to sort. Right-click dock to exit."
-            : "Right-click dock to toggle edit mode"
+          dropActive
+            ? "Drop to pin"
+            : editMode
+              ? "Edit mode on — drag pins to sort. Right-click dock to exit."
+              : "Right-click dock to toggle edit mode · Drop files to pin"
         }
       >
         {editMode ? <div className="edit-badge">Edit</div> : null}
