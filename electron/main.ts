@@ -4,6 +4,7 @@ import {
   Menu,
   Tray,
   dialog,
+  globalShortcut,
   ipcMain,
   screen,
   shell,
@@ -71,9 +72,74 @@ let hoverExpanded = true;
 let statsTimer: NodeJS.Timeout | null = null;
 let hideTimer: NodeJS.Timeout | null = null;
 let lastStats: StatsSnapshot | null = null;
+let registeredHotkey = "";
 
 function persist(): void {
   saveSettings(settings);
+}
+
+function pushToast(message: string): void {
+  win?.webContents.send("dock:toast", message);
+}
+
+function summonDock(): void {
+  if (!win) return;
+  if (settings.autohide) hoverExpanded = true;
+  layoutWindow();
+  broadcastState();
+  win.showInactive();
+  win.focus();
+}
+
+function applyOpenAtLogin(enabled: boolean): void {
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+    });
+  } catch (err) {
+    console.error("[ondock] setLoginItemSettings failed", err);
+  }
+}
+
+function unregisterHotkey(): void {
+  if (registeredHotkey) {
+    try {
+      globalShortcut.unregister(registeredHotkey);
+    } catch {
+      /* ignore */
+    }
+  }
+  registeredHotkey = "";
+}
+
+function registerHotkey(accelerator: string): { ok: boolean; error?: string } {
+  unregisterHotkey();
+  const trimmed = accelerator.trim();
+  if (!trimmed) {
+    return { ok: true };
+  }
+  try {
+    const ok = globalShortcut.register(trimmed, () => {
+      summonDock();
+    });
+    if (!ok) {
+      return {
+        ok: false,
+        error: `Hotkey ${trimmed} is already in use`,
+      };
+    }
+    registeredHotkey = trimmed;
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : `Failed to register hotkey ${trimmed}`,
+    };
+  }
 }
 
 function isHorizontal(): boolean {
@@ -97,6 +163,8 @@ function publicSettings() {
     pins: settings.pins,
     theme: settings.theme,
     fontScale: settings.fontScale,
+    openAtLogin: settings.openAtLogin,
+    hotkey: settings.hotkey,
   };
 }
 
@@ -226,6 +294,18 @@ function buildTrayMenu(): Menu {
         rebuildTray();
       },
     },
+    {
+      label: "Start with Windows",
+      type: "checkbox",
+      checked: settings.openAtLogin,
+      click: (item) => {
+        settings.openAtLogin = item.checked;
+        applyOpenAtLogin(settings.openAtLogin);
+        persist();
+        broadcastState();
+        rebuildTray();
+      },
+    },
     { type: "separator" },
     {
       label: "Quit OnDock",
@@ -349,6 +429,35 @@ function registerIpc(): void {
     layoutWindow();
     broadcastState();
     rebuildTray();
+  });
+
+  ipcMain.handle("dock:set-open-at-login", (_e, enabled: boolean) => {
+    settings.openAtLogin = Boolean(enabled);
+    applyOpenAtLogin(settings.openAtLogin);
+    persist();
+    broadcastState();
+    rebuildTray();
+  });
+
+  ipcMain.handle("dock:set-hotkey", (_e, accelerator: unknown) => {
+    if (typeof accelerator !== "string") {
+      return { ok: false, error: "Invalid hotkey" };
+    }
+    const next = accelerator.trim().slice(0, 64);
+    const previous = settings.hotkey;
+    const result = registerHotkey(next);
+    if (!result.ok) {
+      // Restore previous binding when the new one fails.
+      const restored = registerHotkey(previous);
+      if (!restored.ok && previous) {
+        unregisterHotkey();
+      }
+      return result;
+    }
+    settings.hotkey = next;
+    persist();
+    broadcastState();
+    return { ok: true };
   });
 
   ipcMain.handle("dock:set-theme", (_e, theme: DockTheme) => {
@@ -487,6 +596,33 @@ function registerIpc(): void {
       return { ok: false, canceled: true };
     }
     return addPathPin(result.filePaths[0]!, "folder");
+  });
+
+  ipcMain.handle("dock:add-paths", async (_e, rawPaths: unknown) => {
+    if (!Array.isArray(rawPaths)) {
+      return { ok: false, error: "Invalid paths", added: 0 };
+    }
+    const paths = rawPaths.filter(
+      (p): p is string => typeof p === "string" && p.length > 0,
+    );
+    if (paths.length === 0) {
+      return { ok: false, error: "No files dropped", added: 0 };
+    }
+    let added = 0;
+    let lastError: string | undefined;
+    for (const filePath of paths) {
+      const result = await addPathPin(filePath, "file");
+      if (result.ok) added += 1;
+      else if (result.error) lastError = result.error;
+    }
+    if (added === 0) {
+      return { ok: false, error: lastError ?? "Nothing pinned", added: 0 };
+    }
+    return {
+      ok: true,
+      added,
+      ...(lastError ? { error: lastError } : {}),
+    };
   });
 
   ipcMain.handle("dock:remove-pin", (_e, id: string) => {
@@ -642,8 +778,13 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   if (statsTimer) clearInterval(statsTimer);
   if (hideTimer) clearTimeout(hideTimer);
+  unregisterHotkey();
   tray?.destroy();
   tray = null;
+});
+
+app.on("will-quit", () => {
+  unregisterHotkey();
 });
 
 if (gotLock) {
@@ -653,10 +794,19 @@ if (gotLock) {
     settings.displayId = resolveDisplay(settings.displayId).id;
     hoverExpanded = !settings.autohide;
 
+    applyOpenAtLogin(settings.openAtLogin);
+
     registerIpc();
     createWindow();
     createTray();
     layoutWindow();
+
+    const hotkeyResult = registerHotkey(settings.hotkey);
+    win?.webContents.once("did-finish-load", () => {
+      if (!hotkeyResult.ok) {
+        pushToast(hotkeyResult.error ?? "Hotkey unavailable");
+      }
+    });
 
     void refreshAppIndex(true);
 

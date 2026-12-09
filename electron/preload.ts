@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   DockClientState,
   DockTheme,
@@ -18,6 +18,10 @@ const dock = {
     ipcRenderer.invoke("dock:set-display", displayId),
   setAutohide: (autohide: boolean): Promise<void> =>
     ipcRenderer.invoke("dock:set-autohide", autohide),
+  setOpenAtLogin: (enabled: boolean): Promise<void> =>
+    ipcRenderer.invoke("dock:set-open-at-login", enabled),
+  setHotkey: (accelerator: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke("dock:set-hotkey", accelerator),
   setTheme: (theme: DockTheme): Promise<void> =>
     ipcRenderer.invoke("dock:set-theme", theme),
   setFontScale: (scale: number): Promise<void> =>
@@ -56,6 +60,11 @@ const dock = {
     error?: string;
     pin?: Pin;
   }> => ipcRenderer.invoke("dock:add-folder"),
+  addPaths: (
+    paths: string[],
+  ): Promise<{ ok: boolean; error?: string; added?: number }> =>
+    ipcRenderer.invoke("dock:add-paths", paths),
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   removePin: (id: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke("dock:remove-pin", id),
   pinContextMenu: (id: string): Promise<{ ok: boolean }> =>
@@ -86,6 +95,15 @@ const dock = {
     ipcRenderer.on("dock:stats", listener);
     return () => {
       ipcRenderer.off("dock:stats", listener);
+    };
+  },
+  onToast: (handler: (message: string) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, message: string) => {
+      if (typeof message === "string") handler(message);
+    };
+    ipcRenderer.on("dock:toast", listener);
+    return () => {
+      ipcRenderer.off("dock:toast", listener);
     };
   },
 };

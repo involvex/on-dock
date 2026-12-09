@@ -2,6 +2,7 @@ import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  DEFAULT_HOTKEY,
   DEFAULT_SETTINGS,
   FONT_SCALE_MAX,
   FONT_SCALE_MIN,
@@ -41,6 +42,14 @@ function clampFontScale(value: unknown): number {
   );
 }
 
+function sanitizeHotkey(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_HOTKEY;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "";
+  if (trimmed.length > 64) return DEFAULT_HOTKEY;
+  return trimmed;
+}
+
 function sanitize(raw: unknown): DockSettings {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_SETTINGS, pins: [] };
 
@@ -55,8 +64,20 @@ function sanitize(raw: unknown): DockSettings {
     ? (data.theme as DockTheme)
     : DEFAULT_SETTINGS.theme;
   const fontScale = clampFontScale(data.fontScale);
+  const openAtLogin = Boolean(data.openAtLogin);
+  const hotkey =
+    "hotkey" in data ? sanitizeHotkey(data.hotkey) : DEFAULT_HOTKEY;
 
-  return { edge, displayId, autohide, pins, theme, fontScale };
+  return {
+    edge,
+    displayId,
+    autohide,
+    pins,
+    theme,
+    fontScale,
+    openAtLogin,
+    hotkey,
+  };
 }
 
 export function loadSettings(): DockSettings {
@@ -81,6 +102,8 @@ export function saveSettings(settings: DockSettings): void {
     autohide: settings.autohide,
     theme: settings.theme,
     fontScale: settings.fontScale,
+    openAtLogin: settings.openAtLogin,
+    hotkey: settings.hotkey,
     pins: settings.pins.map(({ id, kind, name, path: pinPath, appId }) => ({
       id,
       kind,
